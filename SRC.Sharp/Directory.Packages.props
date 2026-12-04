@@ -33,9 +33,9 @@
     <PackageVersion Include="NAudio" Version="3.3.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NLayer" Version="3.0.1" />
-    <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.0" />
-    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
-    <PackageVersion Include="Serilog.Sinks.Debug" Version="3.0.0" />
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
+    <PackageVersion Include="Serilog.Sinks.Debug" Version="3.0.1" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="ShiftJISExtension" Version="1.1.0" />
     <PackageVersion Include="Silk.NET.OpenAL" Version="2.23.0" />
@@ -46,7 +46,7 @@
       修正（dotnet/runtime#136627）が入った .NET 11 のサービスの版に上げたら 4.157 以降にする（7474/SRC#1705。.github/dependabot.yml の ignore も消す）
     -->
     <PackageVersion Include="SkiaSharp" Version="4.156.4" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.156.3" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.156.4" />
     <PackageVersion Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.156.4" />
     <PackageVersion Include="System.Collections.Specialized" Version="4.3.0" />
     <PackageVersion Include="System.Drawing.Common" Version="11.0.0" />
