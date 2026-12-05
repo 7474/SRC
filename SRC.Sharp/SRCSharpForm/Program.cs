@@ -40,9 +40,21 @@ namespace SRCSharpForm
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new RootForm(args));
+            // 元の SRC と同じく、タイマーの分解能を上げる（Wait 0.2 のような短い待ちが、Windows の既定の刻みで延びないように）
+            var timerResolution = SRCCore.Lib.TimerResolution.Begin();
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new RootForm(args));
+            }
+            finally
+            {
+                if (timerResolution)
+                {
+                    SRCCore.Lib.TimerResolution.End();
+                }
+            }
         }
 
         private static void Application_ApplicationExit(object sender, EventArgs e)
