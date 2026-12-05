@@ -19,12 +19,18 @@ namespace SRCSharpAvalonia
             var log = LogHost.LoggerFactory.CreateLogger("SRCSharpAvalonia");
             LogHost.LogStartup(log, "SRC#Avalonia", args);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => log.LogCritical(e.ExceptionObject as Exception, "UnhandledException");
+            // 元の SRC と同じく、タイマーの分解能を上げる（Wait 0.2 のような短い待ちが、Windows の既定の刻みで延びないように）
+            var timerResolution = SRCCore.Lib.TimerResolution.Begin();
             try
             {
                 BuildAvaloniaApp().StartWithClassicDesktopLifetime(rest);
             }
             finally
             {
+                if (timerResolution)
+                {
+                    SRCCore.Lib.TimerResolution.End();
+                }
                 log.LogInformation("SRC#Avalonia終了");
                 LogHost.Dispose();
             }
