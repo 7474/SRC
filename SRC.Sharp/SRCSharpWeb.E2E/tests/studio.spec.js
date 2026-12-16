@@ -961,5 +961,97 @@ test('マップの自動接続: 描いた道・川・橋・海を自動でつな
   await expect.poll(async () => tileAt((await downloaded(page)).text, 15, 10)).toBe('2,0');
 });
 
+test('データのプレビュー: 似ている既存データ TOP 3 と武器の射程カバレッジを出す（7474/SRC#1713）', async ({ page }) => {
+  const analysis = {
+    format: 1,
+    files: [{ section: 'ロボ', file: 'pairs-ロボ.json' }],
+  };
+  const units = Array.from({ length: 6 }, (_, i) => ({
+    name: `サンプル機${i}`,
+    work: 'テスト作品',
+    hp: 3000 + i * 500,
+    en: 120 + i * 10,
+    armor: 900 + i * 100,
+    mobility: 90 + i * 10,
+    speed: 5,
+    values: { 最大攻撃力: 1500 + i * 300 },
+  }));
+  const pilots = Array.from({ length: 6 }, (_, i) => ({
+    name: `サンプル乗員${i}`,
+    work: 'テスト作品',
+    band: '経験値120-159',
+    sp: 50 + i * 10,
+    stats: { 格闘: 120 + i * 10, 射撃: 120 + i * 10, 命中: 120, 回避: 120, 技量: 120, 反応: 120 },
+  }));
+  await open(page);
+  await page.route('https://7474.github.io/SRC-Data/analysis/**', route => {
+    const url = route.request().url();
+    const body = url.endsWith('index.json') ? analysis : { format: 2, pairs: [], units, pilots };
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  });
+  await page.locator('#scenario-input').setInputFiles(scenarioFolder());
+  await page.locator('#tab-data').click();
+  await expect(page.locator('.dp-similar .dp-similar-list li')).toHaveCount(3);
+  await page.locator('#data-files').selectOption('Data/team/unit.txt');
+  await expect(page.locator('.dp-range-coverage')).toBeVisible();
+  await expect(page.locator('.dp-similar .dp-similar-list li')).toHaveCount(3);
+});
+
+test('かんたん作成⇄マップ連携と台本の連続再生（7474/SRC#1714）', async ({ page }) => {
+  await open(page, 'quick');
+  await page.locator('.q-edit-map').click();
+  await expect(page.locator('#tab-map')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#apply-to-quick')).toBeVisible();
+  await clickCell(page, 2, 2);
+  await page.locator('#apply-to-quick').click();
+  await expect(page.locator('#tab-quick')).toHaveAttribute('aria-selected', 'true');
+
+  // 台本の連続再生バー
+  await page.locator('#tab-outline').click();
+  await page.locator('#scenario-input').setInputFiles(scenarioFolder());
+  await page.locator('#ol-tab-script').click();
+  await page.locator('.ol-start-play').click();
+  await expect(page.locator('#outline-view .ol-talk')).toBeVisible();
+  await expect(page.locator('#outline-view .ol-talk-play')).toBeVisible();
+  const firstText = await page.locator('#outline-view .ol-talk .mw-lines').textContent();
+  await page.locator('#outline-view .ol-talk-next').click();
+  const nextText = await page.locator('#outline-view .ol-talk .mw-lines').textContent();
+  expect(nextText).not.toBe(firstText);
+});
+
+test('かんたん作成: ?matchup= でデータビューアから受け取った組を自動で読み込んで並べる（7474/SRC#1715）', async ({ page }) => {
+  await routeSrcData(page);
+  await page.route('https://7474.github.io/SRC-Data/analysis/**', route => route.abort());
+  const matchup = {
+    title: 'ソラ vs グスタフ',
+    allies: [{ section: 'ロボ', work: 'ランタン', unit: '灯機ホタル', pilot: 'ソラ' }],
+    enemies: [{ section: 'ロボ', work: 'ランタン', unit: '灯機ホタル', pilot: 'グスタフ' }],
+  };
+  const res = await page.goto(base + `index.html?fs=input&lang=ja&tab=quick&matchup=${encodeURIComponent(JSON.stringify(matchup))}`);
+  test.skip(res?.status() === 404 && !process.env.STUDIO_REQUIRED, 'SRC#Studio が置かれていない（tools/studio_bundle.sh）');
+  await expect(page.locator('body[data-ready="true"]')).toHaveCount(1, { timeout: 60 * 1000 });
+  await expect(page.locator('#tab-quick')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.q-chosen li')).toHaveCount(1);
+  await expect(page.locator('tr[data-side="allies"] .q-pilot')).toHaveValue('ソラ');
+  await expect(page.locator('tr[data-side="enemies"] .q-pilot')).toHaveValue('グスタフ');
+  expect(page.url()).not.toContain('matchup=');
+});
+
+test('SRC#Studio i18n.js の日本語・英語キーが一致している', async () => {
+  const i18nPath = path.resolve(__dirname, '..', '..', 'SRCStudio', 'wwwroot', 'i18n.js');
+  const src = fs.readFileSync(i18nPath, 'utf8');
+  const m = src.match(/const strings = (\{[\s\S]*?\n\});/);
+  expect(m).not.toBeNull();
+  const strings = Function(`return (${m[1]});`)();
+  const jaKeys = Object.keys(strings.ja).sort();
+  const enKeys = Object.keys(strings.en).sort();
+  expect(enKeys).toEqual(jaKeys);
+  for (const k of jaKeys) {
+    expect(strings.ja[k], `ja.${k}`).not.toBe('');
+    expect(strings.en[k], `en.${k}`).not.toBe('');
+  }
+});
+
+
 
 

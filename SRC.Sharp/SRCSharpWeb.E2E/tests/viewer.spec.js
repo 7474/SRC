@@ -196,3 +196,40 @@ test('データビューア: ユニットとパイロットをコピーし、VS 
   await expect(pilotCopy).toContainText(/コピーしました|Copied/);
   expect((await page.evaluate(() => window.__copied.length))).toBeGreaterThanOrEqual(2);
 });
+
+test('比べる: 散布図で点をクリックして横並べに選び、SRC#Studio で 1 戦試すリンクを作る（7474/SRC#1715）', async ({ page }) => {
+  await page.goto('./compare');
+  await expect(page.locator('.src-compare-ranking')).toBeVisible({ timeout: 60 * 1000 });
+
+  // 組モードの散布図タブ
+  await page.locator('a[data-tab="scatter"]').click();
+  const svg = page.locator('svg.src-scatter');
+  await expect(svg).toBeVisible();
+  await expect(svg.locator('.src-scatter-dot')).toHaveCount(4);
+
+  // 散布図の点を 2 つクリックして横並べ候補に追加
+  await svg.locator('circle.src-scatter-dot').first().click();
+  await expect(svg.locator('.src-scatter-dot.is-selected')).toHaveCount(1);
+  await svg.locator('circle.src-scatter-dot').first().click();
+  await expect(svg.locator('.src-scatter-dot.is-selected')).toHaveCount(2);
+
+  // 横並べタブに切り替えると 2 組が並び、「SRC#Studio で 1 戦試す」リンクに matchup JSON が入る
+  await page.locator('a[data-tab="side"]').click();
+  await expect(page.locator('.src-compare-side thead th')).toHaveCount(3);
+  const studioLink = page.locator('a.src-compare-play-studio');
+  await expect(studioLink).toBeVisible();
+  const href = await studioLink.getAttribute('href');
+  expect(href).toContain('https://7474.github.io/SRC/studio/?tab=quick&matchup=');
+  const matchup = JSON.parse(new URL(href).searchParams.get('matchup'));
+  expect(matchup.allies.length).toBe(1);
+  expect(matchup.enemies.length).toBe(1);
+
+  // ユニット・パイロットモードでも散布図が描画される
+  for (const mode of ['unit', 'pilot']) {
+    await page.locator(`.src-compare-mode button[data-mode="${mode}"]`).click();
+    await page.locator('a[data-tab="scatter"]').click();
+    await expect(page.locator('svg.src-scatter')).toBeVisible();
+    expect(await page.locator('svg.src-scatter .src-scatter-dot').count()).toBeGreaterThanOrEqual(4);
+  }
+});
+
