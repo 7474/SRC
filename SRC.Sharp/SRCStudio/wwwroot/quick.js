@@ -81,6 +81,8 @@ export class QuickBuilder {
     this.selected = null;
     /** サンプルの場面の一覧を開いているか（既定は閉じる。開いたときに縮図を読む） */
     this.galleryOpen = false;
+    this.sceneCategory = 'all';
+    this.sceneQuery = '';
     /** 場面の縮図（id → マス）と、マップの画像（"画像の名前:番号" → ImageBitmap か null） */
     this.thumbs = new Map();
     this.images = new Map();
@@ -208,8 +210,8 @@ export class QuickBuilder {
     this.status(t('quick.matchupLoaded', this.title), 'info');
   }
 
-  /** 場面のサンプルを使う。作品・ユニット・セリフがあれば、尋ねてから入れる */
-  async applyScene(scene) {
+  /** 場面のサンプルを使う。作品・ユニット・セリフがあれば、尋ねてから入れる（mapOnly ならマップと置く位置だけ） */
+  async applyScene(scene, options = {}) {
     const response = await fetch(new URL(scene.map, scene.base));
     if (!response.ok) {
       throw new Error(`${scene.map}: ${response.status}`);
@@ -223,7 +225,7 @@ export class QuickBuilder {
     const preset = (scene.units?.allies?.length || scene.units?.enemies?.length || scene.titles?.length || scene.talk || scene.events?.length || scene.goal);
     const b = this.battle;
     const empty = !b.allies.length && !b.enemies.length && ![b.opening, b.victory, b.defeat, b.events].some(x => x.length);
-    if (preset && (empty || confirm(t('quick.scenePreset', scene.title)))) {
+    if (!options.mapOnly && preset && (empty || confirm(t('quick.scenePreset', scene.title)))) {
       if (scene.titles?.length) {
         const index = await this.loadIndex();
         for (const path of scene.titles) {
@@ -789,15 +791,8 @@ export class QuickBuilder {
         ${loss.kind === 'unit' ? `<label class="q-field">${esc(t('quick.loss.target'))} <select class="q-loss-target">${pilotOptions(allyPilots, loss.target, '')}</select></label>` : ''}
         ${loss.kind === 'turns' ? `<label class="q-field">${esc(t('quick.loss.turnsLabel'))} <input class="q-loss-turns" type="number" min="1" max="99" value="${loss.turns}"></label>` : ''}
       </div>`;
-    const sceneCard = sc => {
-      const value = `scene:${sc.base}#${sc.id}`;
-      return `<li><button type="button" class="q-scene-card" data-value="${esc(value)}" aria-pressed="${value === b.mapSource}">
-        <canvas class="q-thumb" data-value="${esc(value)}" width="96" height="72" aria-hidden="true"></canvas>
-        <span class="q-scene-text"><strong>${esc(sc.title ?? sc.id)}</strong>
-        <span class="q-scene-desc">${esc(sc.description ?? '')}</span>
-        ${sc.tags?.length ? `<span class="q-tags">${sc.tags.map(x => `<span>${esc(x)}</span>`).join('')}</span>` : ''}</span>
-      </button></li>`;
-    };
+    const categories = ['all', 'starter', 'robo', 'human', 'generic'].filter(cat => cat === 'all' || scenes.some(sc => this.sceneMatchesCategory(sc, cat)));
+    const filteredScenes = this.filterScenes();
 
     const resetDisabled = this.hasContent() ? '' : 'disabled';
     this.root.innerHTML = `
@@ -816,7 +811,15 @@ export class QuickBuilder {
       <details class="q-gallery" ${galleryOpen ? 'open' : ''}>
         <summary>${esc(t('quick.gallery'))}${scenes.length ? ` <span class="hint">${esc(t('quick.galleryCount', scenes.length))}</span>` : ''}</summary>
         <p class="hint">${esc(t('quick.galleryHint'))}</p>
-        ${this.scenes ? (scenes.length ? `<ul class="q-scenes">${scenes.map(sceneCard).join('')}</ul>` : `<p class="hint">${esc(t('quick.galleryEmpty'))}</p>`)
+        ${this.scenes ? (scenes.length ? `
+          <div class="q-gallery-controls">
+            <div class="q-gallery-cats" role="group">
+              ${categories.map(cat => `<button type="button" class="q-cat-chip" data-cat="${cat}" aria-pressed="${cat === this.sceneCategory}">${esc(t(`quick.cat.${cat}`))}</button>`).join('')}
+            </div>
+            <input type="search" class="q-gallery-search" value="${esc(this.sceneQuery)}" placeholder="${esc(t('quick.gallerySearch'))}" aria-label="${esc(t('quick.gallerySearch'))}">
+          </div>
+          <ul class="q-scenes">${filteredScenes.length ? filteredScenes.map(sc => this.renderSceneCard(sc)).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`}</ul>`
+          : `<p class="hint">${esc(t('quick.galleryEmpty'))}</p>`)
           : `<p class="hint">${esc(t('quick.galleryLoading'))}</p>`}
       </details>
       <section class="q-step">
@@ -998,6 +1001,50 @@ export class QuickBuilder {
     }
   }
 
+  sceneMatchesCategory(sc, cat) {
+    if (cat === 'all') return true;
+    const explicit = sc.category;
+    const tags = sc.tags ?? [];
+    if (cat === 'starter') return explicit === 'starter';
+    if (cat === 'generic') return explicit === 'generic' || tags.includes('汎用');
+    if (cat === 'human') return explicit === 'human' || (explicit === 'starter' && tags.includes('等身大')) || (!explicit && tags.includes('等身大'));
+    if (cat === 'robo') return explicit === 'robo' || (explicit === 'starter' && !tags.includes('等身大') && !tags.includes('汎用')) || (!explicit && !tags.includes('等身大') && !tags.includes('汎用'));
+    return true;
+  }
+
+  filterScenes() {
+    const scenes = this.scenes ?? [];
+    const q = this.sceneQuery.trim().toLowerCase();
+    return scenes.filter(sc => {
+      if (!this.sceneMatchesCategory(sc, this.sceneCategory)) return false;
+      if (!q) return true;
+      const hay = `${sc.title ?? ''} ${sc.id ?? ''} ${sc.description ?? ''} ${(sc.tags ?? []).join(' ')} ${(sc.titles ?? []).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  renderSceneCard(sc) {
+    const value = `scene:${sc.base}#${sc.id}`;
+    const hasPreset = Boolean(sc.units?.allies?.length || sc.units?.enemies?.length || sc.titles?.length || sc.talk || sc.events?.length || sc.goal);
+    const badges = [];
+    if (sc.units?.allies?.length || sc.units?.enemies?.length) {
+      badges.push(`<span class="q-badge">${esc(t('quick.sceneVs', sc.units?.allies?.length ?? 0, sc.units?.enemies?.length ?? 0))}</span>`);
+    }
+    if (sc.playstyle && sc.playstyle !== 'standard') {
+      badges.push(`<span class="q-badge q-badge-style">${esc(t(`quick.playstyle.${sc.playstyle}`))}</span>`);
+    }
+    if (sc.events?.length) {
+      badges.push(`<span class="q-badge q-badge-ev">${esc(t('quick.sceneEvents', sc.events.length))}</span>`);
+    }
+    return `<li class="q-scene-item"><button type="button" class="q-scene-card" data-value="${esc(value)}" aria-pressed="${value === this.battle.mapSource}">
+      <canvas class="q-thumb" data-value="${esc(value)}" width="96" height="72" aria-hidden="true"></canvas>
+      <span class="q-scene-text"><strong>${esc(sc.title ?? sc.id)}</strong>
+      <span class="q-scene-desc">${esc(sc.description ?? '')}</span>
+      ${badges.length ? `<span class="q-scene-meta">${badges.join('')}</span>` : ''}
+      ${sc.tags?.length ? `<span class="q-tags">${sc.tags.map(x => `<span>${esc(x)}</span>`).join('')}</span>` : ''}</span>
+    </button>${hasPreset ? `<button type="button" class="q-scene-map-only" data-value="${esc(value)}">${esc(t('quick.sceneMapOnly'))}</button>` : ''}</li>`;
+  }
+
   bind() {
     const $ = s => this.root.querySelector(s);
     const search = $('.q-search');
@@ -1097,14 +1144,42 @@ export class QuickBuilder {
         this.drawThumbs();
       }
     });
-    this.root.querySelectorAll('.q-scene-card').forEach(card => card.addEventListener('click', async () => {
-      this.galleryOpen = false;
-      await this.chooseMap(card.dataset.value);
-      if (this.battle.mapSource === card.dataset.value) {
-        const scene = this.scenes.find(sc => `scene:${sc.base}#${sc.id}` === card.dataset.value);
-        this.status(t('quick.applied', scene?.title ?? ''), 'info');
-      }
+    const bindSceneCards = () => {
+      this.root.querySelectorAll('.q-scene-card').forEach(card => card.addEventListener('click', async () => {
+        this.galleryOpen = false;
+        await this.chooseMap(card.dataset.value);
+        if (this.battle.mapSource === card.dataset.value) {
+          const scene = this.scenes.find(sc => `scene:${sc.base}#${sc.id}` === card.dataset.value);
+          this.status(t('quick.applied', scene?.title ?? ''), 'info');
+        }
+      }));
+      this.root.querySelectorAll('.q-scene-map-only').forEach(btn => btn.addEventListener('click', async () => {
+        this.galleryOpen = false;
+        await this.chooseMap(btn.dataset.value, { mapOnly: true });
+        if (this.battle.mapSource === btn.dataset.value) {
+          const scene = this.scenes.find(sc => `scene:${sc.base}#${sc.id}` === btn.dataset.value);
+          this.status(t('quick.appliedMapOnly', scene?.title ?? ''), 'info');
+        }
+      }));
+    };
+    const refreshSceneList = () => {
+      const list = $('.q-scenes');
+      if (!list) return;
+      const next = this.filterScenes();
+      list.innerHTML = next.length ? next.map(sc => this.renderSceneCard(sc)).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`;
+      bindSceneCards();
+      this.drawThumbs();
+    };
+    this.root.querySelectorAll('.q-cat-chip').forEach(chip => chip.addEventListener('click', () => {
+      this.sceneCategory = chip.dataset.cat;
+      this.root.querySelectorAll('.q-cat-chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.cat === this.sceneCategory)));
+      refreshSceneList();
     }));
+    $('.q-gallery-search')?.addEventListener('input', ev => {
+      this.sceneQuery = ev.target.value;
+      refreshSceneList();
+    });
+    bindSceneCards();
     $('.q-map-file').addEventListener('click', () => $('.q-map-input').click());
     $('.q-edit-map')?.addEventListener('click', () => {
       this.host.editMap?.({ width: this.battle.width, height: this.battle.height, mapText: this.battle.mapText });
@@ -1320,13 +1395,13 @@ export class QuickBuilder {
   }
 
   /** マップを選ぶ（'' は平地、scene:・folder: は場面のサンプル・シナリオのフォルダのマップ） */
-  async chooseMap(value) {
+  async chooseMap(value, options = {}) {
     try {
       if (!value) {
         this.usePlain();
       } else if (value.startsWith('scene:')) {
         this.status(t('loading'));
-        await this.applyScene(this.scenes.find(sc => `scene:${sc.base}#${sc.id}` === value));
+        await this.applyScene(this.scenes.find(sc => `scene:${sc.base}#${sc.id}` === value), options);
       } else if (value.startsWith('folder:')) {
         const error = await this.useMap(value, decodeText(await this.host.readMap(value.slice(7))));
         if (error) {
