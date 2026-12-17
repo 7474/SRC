@@ -791,48 +791,8 @@ export class QuickBuilder {
         ${loss.kind === 'unit' ? `<label class="q-field">${esc(t('quick.loss.target'))} <select class="q-loss-target">${pilotOptions(allyPilots, loss.target, '')}</select></label>` : ''}
         ${loss.kind === 'turns' ? `<label class="q-field">${esc(t('quick.loss.turnsLabel'))} <input class="q-loss-turns" type="number" min="1" max="99" value="${loss.turns}"></label>` : ''}
       </div>`;
-    const sceneMatchesCategory = (sc, cat) => {
-      if (cat === 'all') return true;
-      const explicit = sc.category;
-      const tags = sc.tags ?? [];
-      if (cat === 'starter') return explicit === 'starter';
-      if (cat === 'generic') return explicit === 'generic' || tags.includes('汎用');
-      if (cat === 'human') return explicit === 'human' || (explicit === 'starter' && tags.includes('等身大')) || (!explicit && tags.includes('等身大'));
-      if (cat === 'robo') return explicit === 'robo' || (explicit === 'starter' && !tags.includes('等身大') && !tags.includes('汎用')) || (!explicit && !tags.includes('等身大') && !tags.includes('汎用'));
-      return true;
-    };
-    const filterScenes = () => {
-      const q = this.sceneQuery.trim().toLowerCase();
-      return scenes.filter(sc => {
-        if (!sceneMatchesCategory(sc, this.sceneCategory)) return false;
-        if (!q) return true;
-        const hay = `${sc.title ?? ''} ${sc.id ?? ''} ${sc.description ?? ''} ${(sc.tags ?? []).join(' ')} ${(sc.titles ?? []).join(' ')}`.toLowerCase();
-        return hay.includes(q);
-      });
-    };
-    const sceneCard = sc => {
-      const value = `scene:${sc.base}#${sc.id}`;
-      const hasPreset = Boolean(sc.units?.allies?.length || sc.units?.enemies?.length || sc.titles?.length || sc.talk || sc.events?.length || sc.goal);
-      const badges = [];
-      if (sc.units?.allies?.length || sc.units?.enemies?.length) {
-        badges.push(`<span class="q-badge">${esc(t('quick.sceneVs', sc.units?.allies?.length ?? 0, sc.units?.enemies?.length ?? 0))}</span>`);
-      }
-      if (sc.playstyle && sc.playstyle !== 'standard') {
-        badges.push(`<span class="q-badge q-badge-style">${esc(t(`quick.playstyle.${sc.playstyle}`))}</span>`);
-      }
-      if (sc.events?.length) {
-        badges.push(`<span class="q-badge q-badge-ev">${esc(t('quick.sceneEvents', sc.events.length))}</span>`);
-      }
-      return `<li class="q-scene-item"><button type="button" class="q-scene-card" data-value="${esc(value)}" aria-pressed="${value === b.mapSource}">
-        <canvas class="q-thumb" data-value="${esc(value)}" width="96" height="72" aria-hidden="true"></canvas>
-        <span class="q-scene-text"><strong>${esc(sc.title ?? sc.id)}</strong>
-        <span class="q-scene-desc">${esc(sc.description ?? '')}</span>
-        ${badges.length ? `<span class="q-scene-meta">${badges.join('')}</span>` : ''}
-        ${sc.tags?.length ? `<span class="q-tags">${sc.tags.map(x => `<span>${esc(x)}</span>`).join('')}</span>` : ''}</span>
-      </button>${hasPreset ? `<button type="button" class="q-scene-map-only" data-value="${esc(value)}">${esc(t('quick.sceneMapOnly'))}</button>` : ''}</li>`;
-    };
-    const categories = ['all', 'starter', 'robo', 'human', 'generic'].filter(cat => cat === 'all' || scenes.some(sc => sceneMatchesCategory(sc, cat)));
-    const filteredScenes = filterScenes();
+    const categories = ['all', 'starter', 'robo', 'human', 'generic'].filter(cat => cat === 'all' || scenes.some(sc => this.sceneMatchesCategory(sc, cat)));
+    const filteredScenes = this.filterScenes();
 
     const resetDisabled = this.hasContent() ? '' : 'disabled';
     this.root.innerHTML = `
@@ -858,7 +818,7 @@ export class QuickBuilder {
             </div>
             <input type="search" class="q-gallery-search" value="${esc(this.sceneQuery)}" placeholder="${esc(t('quick.gallerySearch'))}" aria-label="${esc(t('quick.gallerySearch'))}">
           </div>
-          <ul class="q-scenes">${filteredScenes.length ? filteredScenes.map(sceneCard).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`}</ul>`
+          <ul class="q-scenes">${filteredScenes.length ? filteredScenes.map(sc => this.renderSceneCard(sc)).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`}</ul>`
           : `<p class="hint">${esc(t('quick.galleryEmpty'))}</p>`)
           : `<p class="hint">${esc(t('quick.galleryLoading'))}</p>`}
       </details>
@@ -1041,6 +1001,50 @@ export class QuickBuilder {
     }
   }
 
+  sceneMatchesCategory(sc, cat) {
+    if (cat === 'all') return true;
+    const explicit = sc.category;
+    const tags = sc.tags ?? [];
+    if (cat === 'starter') return explicit === 'starter';
+    if (cat === 'generic') return explicit === 'generic' || tags.includes('汎用');
+    if (cat === 'human') return explicit === 'human' || (explicit === 'starter' && tags.includes('等身大')) || (!explicit && tags.includes('等身大'));
+    if (cat === 'robo') return explicit === 'robo' || (explicit === 'starter' && !tags.includes('等身大') && !tags.includes('汎用')) || (!explicit && !tags.includes('等身大') && !tags.includes('汎用'));
+    return true;
+  }
+
+  filterScenes() {
+    const scenes = this.scenes ?? [];
+    const q = this.sceneQuery.trim().toLowerCase();
+    return scenes.filter(sc => {
+      if (!this.sceneMatchesCategory(sc, this.sceneCategory)) return false;
+      if (!q) return true;
+      const hay = `${sc.title ?? ''} ${sc.id ?? ''} ${sc.description ?? ''} ${(sc.tags ?? []).join(' ')} ${(sc.titles ?? []).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  renderSceneCard(sc) {
+    const value = `scene:${sc.base}#${sc.id}`;
+    const hasPreset = Boolean(sc.units?.allies?.length || sc.units?.enemies?.length || sc.titles?.length || sc.talk || sc.events?.length || sc.goal);
+    const badges = [];
+    if (sc.units?.allies?.length || sc.units?.enemies?.length) {
+      badges.push(`<span class="q-badge">${esc(t('quick.sceneVs', sc.units?.allies?.length ?? 0, sc.units?.enemies?.length ?? 0))}</span>`);
+    }
+    if (sc.playstyle && sc.playstyle !== 'standard') {
+      badges.push(`<span class="q-badge q-badge-style">${esc(t(`quick.playstyle.${sc.playstyle}`))}</span>`);
+    }
+    if (sc.events?.length) {
+      badges.push(`<span class="q-badge q-badge-ev">${esc(t('quick.sceneEvents', sc.events.length))}</span>`);
+    }
+    return `<li class="q-scene-item"><button type="button" class="q-scene-card" data-value="${esc(value)}" aria-pressed="${value === this.battle.mapSource}">
+      <canvas class="q-thumb" data-value="${esc(value)}" width="96" height="72" aria-hidden="true"></canvas>
+      <span class="q-scene-text"><strong>${esc(sc.title ?? sc.id)}</strong>
+      <span class="q-scene-desc">${esc(sc.description ?? '')}</span>
+      ${badges.length ? `<span class="q-scene-meta">${badges.join('')}</span>` : ''}
+      ${sc.tags?.length ? `<span class="q-tags">${sc.tags.map(x => `<span>${esc(x)}</span>`).join('')}</span>` : ''}</span>
+    </button>${hasPreset ? `<button type="button" class="q-scene-map-only" data-value="${esc(value)}">${esc(t('quick.sceneMapOnly'))}</button>` : ''}</li>`;
+  }
+
   bind() {
     const $ = s => this.root.querySelector(s);
     const search = $('.q-search');
@@ -1161,8 +1165,8 @@ export class QuickBuilder {
     const refreshSceneList = () => {
       const list = $('.q-scenes');
       if (!list) return;
-      const next = filterScenes();
-      list.innerHTML = next.length ? next.map(sceneCard).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`;
+      const next = this.filterScenes();
+      list.innerHTML = next.length ? next.map(sc => this.renderSceneCard(sc)).join('') : `<li class="hint">${esc(t('quick.galleryNoMatch'))}</li>`;
       bindSceneCards();
       this.drawThumbs();
     };
