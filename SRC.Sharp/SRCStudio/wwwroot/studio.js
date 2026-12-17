@@ -6,7 +6,8 @@ import { DataPreview } from './preview.js';
 import { MapEditor, newMap } from './map-editor.js';
 import { QuickBuilder } from './quick.js';
 import { makeZip } from './zip.js';
-import { storeForWeb, studioConfig, webPlayUrl } from './web-handoff.js';
+import { storeForWeb, studioConfig, webIsSameOrigin, webPlayUrl } from './web-handoff.js';
+import { DATA_SAMPLES, aiPromptFor, buildTrialBundle, normalizeDataKind } from './data-tools.js';
 import { basicData, canWriteFolders, download, fromFileList, pickFolder } from './folders.js';
 import { language, t } from './i18n.js';
 
@@ -16,6 +17,7 @@ const state = { app: null, scenario: null, roots: [], terrains: [], path: null, 
 
 document.documentElement.lang = language;
 document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); });
+document.querySelectorAll('[data-t-placeholder]').forEach(e => { e.placeholder = t(e.dataset.tPlaceholder); });
 document.title = t('title');
 
 const editor = new MapEditor($('#editor'), {
@@ -54,7 +56,7 @@ async function loadImage(bitmap, no) {
 
 // ---- データのプレビュー（7474/SRC#1643） ----
 
-const data = { path: null, text: null, dirty: false };
+const data = { path: null, text: null, dirty: false, scratchpad: false, scratchpadKind: 'robot.txt', scratchpadText: '', lastResult: null };
 const preview = new DataPreview($('#preview'), {
   loadImage: loadDataImage,
   compare: true,
@@ -67,9 +69,14 @@ const preview = new DataPreview($('#preview'), {
       lines[e.line - 1] = e.text;
     }
     data.text = lines.join(eol);
-    data.dirty = true;
-    $('#save-data').disabled = false;
-    updateDirtyTabs();
+    if (data.scratchpad) {
+      data.scratchpadText = data.text;
+      $('#scratchpad-text').value = data.text;
+    } else {
+      data.dirty = true;
+      $('#save-data').disabled = false;
+      updateDirtyTabs();
+    }
     await renderData();
   },
   insertLines: async (afterLine, text) => {
@@ -83,9 +90,14 @@ const preview = new DataPreview($('#preview'), {
       lines.splice(at, 0, ...inserted);
       data.text = lines.join(eol);
     }
-    data.dirty = true;
-    $('#save-data').disabled = false;
-    updateDirtyTabs();
+    if (data.scratchpad) {
+      data.scratchpadText = data.text;
+      $('#scratchpad-text').value = data.text;
+    } else {
+      data.dirty = true;
+      $('#save-data').disabled = false;
+      updateDirtyTabs();
+    }
     await renderData();
   },
 });
@@ -107,19 +119,62 @@ function dataFiles() {
   return (state.scenario?.files ?? []).filter(f => /(^|\/)(robot|unit|pilot|pilot_message|pilot_dialog)\.txt$/i.test(f) && /^data\//i.test(f));
 }
 
+let trialSameOrigin = false;
+void webIsSameOrigin().then(ok => {
+  trialSameOrigin = ok;
+  updateTrialButton();
+});
+
+function updateTrialButton() {
+  const btn = $('#trial-battle');
+  if (!btn) return;
+  const hasEntries = (data.lastResult?.entries?.length ?? 0) > 0;
+  btn.disabled = !trialSameOrigin || !hasEntries;
+  btn.title = trialSameOrigin ? t('studio.trialBattleHint') : t('studio.trialBattleSameOrigin');
+}
+
 function renderDataFiles() {
   const select = $('#data-files');
   const files = dataFiles();
   select.innerHTML = files.map(f => `<option>${f.replace(/[&<>]/g, '')}</option>`).join('');
-  // シナリオのフォルダを開くまでは、何をすればよいかだけを出す
-  $('#data-empty').hidden = files.length > 0;
-  $('#data-chooser').hidden = files.length === 0;
-  $('#preview').hidden = files.length === 0;
-  if (select.value) {
-    showData(select.value);
-  } else {
-    preview.show({ kind: '', entries: [], errors: [] });
+  if (files.length > 0 && !data.scratchpad) {
+    $('#data-empty').hidden = true;
+    $('#data-chooser').hidden = false;
+    $('#data-file-picker').hidden = false;
+    $('#save-data').hidden = false;
+    $('#toggle-scratchpad').hidden = false;
+    $('#toggle-scratchpad').textContent = t('studio.scratchpadToggle');
+    $('#data-scratchpad').hidden = true;
+    $('#preview').hidden = false;
+    if (select.value) {
+      showData(select.value);
+    }
+    return;
   }
+  if (data.scratchpad) {
+    $('#data-empty').hidden = true;
+    $('#data-chooser').hidden = false;
+    $('#data-file-picker').hidden = true;
+    $('#save-data').hidden = true;
+    $('#toggle-scratchpad').hidden = files.length === 0;
+    $('#toggle-scratchpad').textContent = t('studio.scratchpadBack');
+    $('#data-scratchpad').hidden = false;
+    $('#preview').hidden = false;
+    $('#scratchpad-kind').value = data.scratchpadKind;
+    $('#scratchpad-text').value = data.scratchpadText;
+    data.path = `scratchpad/${data.scratchpadKind}`;
+    data.text = data.scratchpadText;
+    void renderData();
+    return;
+  }
+  // シナリオのフォルダを開くまでは、何をすればよいかだけを出す
+  $('#data-empty').hidden = false;
+  $('#data-chooser').hidden = true;
+  $('#data-scratchpad').hidden = true;
+  $('#preview').hidden = true;
+  data.lastResult = null;
+  updateTrialButton();
+  preview.show({ kind: '', entries: [], errors: [] });
 }
 
 /** 汎用データとシナリオの sp.txt を先に読む（スペシャルパワーの参照を解く） */
@@ -168,8 +223,15 @@ let renderDataSeq = 0;
 /** プレビューを作り直す。ファイルを続けて切り替えたときなどに、前に始めた分が後から終わって画面を戻さないよう、最後に始めた分だけを出す */
 async function renderData() {
   const seq = ++renderDataSeq;
-  const result = await previewData(data.path.split('/').at(-1), data.text, await dataPreviewBefore(data.path));
+  if (!data.path) {
+    data.lastResult = null;
+    updateTrialButton();
+    return;
+  }
+  const result = await previewData(data.path.split('/').at(-1), data.text ?? '', await dataPreviewBefore(data.path));
   if (seq === renderDataSeq) {
+    data.lastResult = result;
+    updateTrialButton();
     preview.show(result);
   }
 }
@@ -188,6 +250,90 @@ $('#save-data').addEventListener('click', async () => {
 });
 
 $('#data-files').addEventListener('change', ev => showData(ev.target.value));
+
+function enterScratchpad() {
+  data.scratchpad = true;
+  renderDataFiles();
+  $('#scratchpad-text').focus();
+}
+
+$('#open-scratchpad').addEventListener('click', enterScratchpad);
+
+$('#toggle-scratchpad').addEventListener('click', () => {
+  if (!data.scratchpad && data.dirty && !confirm(t('studio.unsaved'))) {
+    return;
+  }
+  data.scratchpad = !data.scratchpad;
+  renderDataFiles();
+});
+
+let scratchpadTimer = null;
+$('#scratchpad-text').addEventListener('input', ev => {
+  data.scratchpadText = ev.target.value;
+  data.text = data.scratchpadText;
+  clearTimeout(scratchpadTimer);
+  scratchpadTimer = setTimeout(() => { void renderData(); }, 200);
+});
+
+$('#scratchpad-kind').addEventListener('change', ev => {
+  data.scratchpadKind = ev.target.value;
+  data.path = `scratchpad/${data.scratchpadKind}`;
+  void renderData();
+});
+
+$('#scratchpad-sample').addEventListener('click', () => {
+  data.scratchpadText = DATA_SAMPLES[data.scratchpadKind] ?? DATA_SAMPLES['robot.txt'];
+  data.text = data.scratchpadText;
+  $('#scratchpad-text').value = data.scratchpadText;
+  void renderData();
+});
+
+$('#scratchpad-copy').addEventListener('click', async () => {
+  await navigator.clipboard.writeText(data.text ?? '');
+  showMessage(t('studio.scratchpadCopied'), 'info');
+});
+
+$('#scratchpad-download').addEventListener('click', () => {
+  download(data.scratchpadKind, new TextEncoder().encode(data.text ?? ''));
+});
+
+async function copyAiPrompt() {
+  const kind = data.scratchpad ? data.scratchpadKind : normalizeDataKind(data.path ?? 'robot.txt');
+  await navigator.clipboard.writeText(aiPromptFor(kind));
+  showMessage(t('studio.aiPromptCopied', kind), 'info');
+}
+
+$('#copy-ai-prompt').addEventListener('click', copyAiPrompt);
+$('#copy-ai-prompt-empty').addEventListener('click', copyAiPrompt);
+
+$('#trial-battle').addEventListener('click', async () => {
+  const win = window.open('', '_blank');
+  try {
+    const bundle = await buildTrialBundle({
+      kind: data.lastResult?.kind ?? '',
+      entry: preview.selected,
+      entries: data.lastResult?.entries ?? [],
+      dataPath: data.path,
+      dataText: data.text ?? '',
+      scenario: data.scratchpad ? null : state.scenario,
+      readFile: p => state.scenario.read(p),
+    });
+    const config = await studioConfig();
+    const name = `${bundle.title}.zip`;
+    await storeForWeb(name, makeZip(bundle.files), config.requires);
+    const url = new URL(await webPlayUrl(name));
+    url.searchParams.set('eve', bundle.eveName);
+    if (win) {
+      win.location.href = url.toString();
+    } else {
+      location.href = url.toString();
+    }
+    showMessage(t('studio.trialBattlePlaying', bundle.title), 'info');
+  } catch (e) {
+    win?.close();
+    showMessage(t('studio.trialBattleFailed', e?.message ?? e));
+  }
+});
 
 // ---- 素材の一覧（7474/SRC#1654） ----
 

@@ -961,5 +961,52 @@ test('マップの自動接続: 描いた道・川・橋・海を自動でつな
   await expect.poll(async () => tileAt((await downloaded(page)).text, 15, 10)).toBe('2,0');
 });
 
+test('データのプレビュー: テキスト貼り付け（スクラッチパッド）・AIプロンプトコピー・ブラウザ単独試し戦闘', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    window.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copied.push(text); } },
+      configurable: true,
+    });
+  });
+  await open(page, 'data');
+  await expect(page.locator('#data-empty')).toBeVisible();
+
+  // 空の状態から AI 用プロンプトをコピーできる
+  await page.locator('#copy-ai-prompt-empty').click();
+  expect(await page.evaluate(() => window.__copied.at(-1))).toContain('robot.txt');
+
+  // テキスト貼り付け（スクラッチパッド）を開き、見本を入れてプレビュー・射程カバレッジが出る
+  await page.locator('#open-scratchpad').click();
+  await expect(page.locator('#data-scratchpad')).toBeVisible();
+  await page.locator('#scratchpad-sample').click();
+  await expect(page.locator('.dp-list li').first()).toContainText('試作機アルファ');
+  await expect(page.locator('.dp-range-coverage')).toBeVisible();
+
+  // 表で直すとスクラッチパッドのテキストエリアにも即座に反映される
+  await page.getByRole('button', { name: '表で直す' }).click();
+  const hpInput = page.locator('.dp-edit-stats input').first();
+  await expect(hpInput).toBeVisible();
+  await hpInput.fill('4200');
+  await hpInput.dispatchEvent('change');
+  await expect(page.locator('#scratchpad-text')).toHaveValue(/4200/);
+
+  // コピーで現在のテキストをクリップボードへ送れる
+  await page.locator('#scratchpad-copy').click();
+  expect(await page.evaluate(() => window.__copied.at(-1))).toContain('試作機アルファ');
+
+  // ブラウザ単独「試し戦闘（SRC#Web）」を押すと IndexedDB に zip が入り SRC#Web の URL を開く
+  await expect(page.locator('#trial-battle')).toBeEnabled();
+  const [popup] = await Promise.all([
+    context.waitForEvent('page'),
+    page.locator('#trial-battle').click(),
+  ]);
+  await expect.poll(() => popup.url()).toContain('stored=');
+  expect(decodeURIComponent(popup.url())).toContain('試作機アルファ（試し戦闘）.zip');
+  expect(decodeURIComponent(popup.url())).toContain('eve=試し戦闘.eve');
+  await popup.close();
+});
+
+
 
 
