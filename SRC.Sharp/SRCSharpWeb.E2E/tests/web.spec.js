@@ -688,15 +688,16 @@ test('URL の play で登録済シナリオを直接始める', async ({ page })
 });
 
 test('シナリオを読み込んでいる間はほかの操作を受け付けない', async ({ page }, testInfo) => {
-  await open(page);
   // シナリオの zip の取得を遅らせ、読み込み中の状態を確かめる。
   // zip は coi-serviceworker を通ることがあり、そのときは Service Worker の要求になるので、page.route ではなくコンテキストで止める
+  // Service Worker の起動後にルートを登録すると待ち続けることがあるため、ページを開く前に登録する
   let release;
   const gate = new Promise(resolve => (release = resolve));
   await page.context().route('**/*.zip', async route => {
     await gate;
     await route.continue();
   });
+  await open(page);
   await page.getByRole('button', { name: 'battle-basic' }).click();
   const body = page.locator('.explorer-body');
   await expect(body).toHaveAttribute('inert', '');
@@ -714,8 +715,8 @@ test('シナリオを読み込んでいる間はほかの操作を受け付け�
 });
 
 test('シナリオの読み込みを取り消し、もう一度始められる', async ({ page }) => {
-  await open(page);
   // 1 回目の取得は応答を返さず、取り消しを待つ（Service Worker を通る要求も止めるため、コンテキストで止める）
+  // Service Worker の起動後にルートを登録すると待ち続けることがあるため、ページを開く前に登録する
   let first = true;
   await page.context().route('**/*.zip', async route => {
     if (first) {
@@ -724,6 +725,7 @@ test('シナリオの読み込みを取り消し、もう一度始められる',
     }
     await route.continue();
   });
+  await open(page);
   await page.getByRole('button', { name: 'battle-basic' }).click();
   await expect(page.locator('#loading')).toBeVisible();
   await page.locator('#cancel-loading').click();
