@@ -52,11 +52,34 @@
     <p class="hint" data-t="studio.dataHint"></p>
     <div id="data-empty" class="empty-state">
       <p data-t="studio.dataEmpty"></p>
-      <button type="button" class="primary" data-open="scenario" data-t="studio.openScenario"></button>
+      <div class="empty-actions">
+        <button type="button" class="primary" data-open="scenario" data-t="studio.openScenario"></button>
+        <button type="button" id="open-scratchpad" data-t="studio.openScratchpad"></button>
+        <button type="button" id="copy-ai-prompt-empty" data-t="studio.copyAiPrompt"></button>
+      </div>
     </div>
     <div id="data-chooser" class="data-chooser" hidden>
-      <label><span data-t="studio.dataFiles"></span> <select id="data-files"></select></label>
+      <label id="data-file-picker"><span data-t="studio.dataFiles"></span> <select id="data-files"></select></label>
       <button type="button" id="save-data" class="primary" data-t="studio.saveData" disabled></button>
+      <button type="button" id="toggle-scratchpad" data-t="studio.scratchpadToggle"></button>
+      <button type="button" id="copy-ai-prompt" data-t="studio.copyAiPrompt"></button>
+      <button type="button" id="trial-battle" class="primary" data-t="studio.trialBattle"></button>
+    </div>
+    <div id="data-scratchpad" class="data-scratchpad" hidden>
+      <div class="scratchpad-bar">
+        <label><span data-t="studio.scratchpadKind"></span>
+          <select id="scratchpad-kind">
+            <option value="robot.txt">robot.txt / unit.txt</option>
+            <option value="pilot.txt">pilot.txt</option>
+            <option value="pilot_message.txt">pilot_message.txt</option>
+            <option value="pilot_dialog.txt">pilot_dialog.txt</option>
+          </select>
+        </label>
+        <button type="button" id="scratchpad-sample" data-t="studio.scratchpadSample"></button>
+        <button type="button" id="scratchpad-copy" data-t="studio.scratchpadCopy"></button>
+        <button type="button" id="scratchpad-download" data-t="studio.download"></button>
+      </div>
+      <textarea id="scratchpad-text" class="scratchpad-text" rows="10" spellcheck="false" data-t-placeholder="studio.scratchpadPlaceholder"></textarea>
     </div>
     <div id="preview"></div>
   </section>
