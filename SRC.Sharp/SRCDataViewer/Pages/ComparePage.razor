@@ -810,7 +810,7 @@
             w.WriteEndObject();
         }
         var json = System.Text.Encoding.UTF8.GetString(ms.ToArray());
-        var studioBase = new Uri(new Uri(NavigationManager.BaseUri), Catalog.StudioUrl ?? "../studio/");
+        var studioBase = new Uri(new Uri(NavigationManager.BaseUri), Catalog.StudioUrl ?? "https://7474.github.io/SRC/studio/");
         return $"{studioBase}?tab=quick&matchup={Uri.EscapeDataString(json)}";
     }
 
