@@ -961,5 +961,70 @@ test('マップの自動接続: 描いた道・川・橋・海を自動でつな
   await expect.poll(async () => tileAt((await downloaded(page)).text, 15, 10)).toBe('2,0');
 });
 
+test('かんたん作成: 場面ギャラリーのカテゴリ絞り込み・検索・メタバッジ・マップだけ使う', async ({ page }) => {
+  const scenes = {
+    format: 1,
+    scenes: [
+      {
+        id: 'starter-harbor',
+        title: '灯の港・入門防衛戦',
+        description: '入門用の防衛サンプル',
+        category: 'starter',
+        playstyle: 'defend',
+        tags: ['ランタン', '防衛'],
+        map: 'maps/harbor.map',
+        allies: [{ x: 4, y: 8 }],
+        enemies: [{ x: 14, y: 8 }],
+        titles: ['GSCデータパック/ロボ/ランタン'],
+        units: {
+          allies: [{ unit: '灯機ホタル', pilot: 'ソラ', level: 10, x: 4, y: 8 }],
+          enemies: [{ unit: '灯機ホタル', pilot: 'グスタフ', level: 11, x: 14, y: 8 }],
+        },
+        events: [{ trigger: 'turn', turn: 2, side: '味方', talk: [{ speaker: 'ソラ', text: '持ちこたえるぞ！' }] }],
+      },
+      {
+        id: 'generic-harbor',
+        title: '汎用港マップ',
+        description: 'マップだけの汎用場面',
+        category: 'generic',
+        tags: ['汎用', '港'],
+        map: 'maps/harbor.map',
+        allies: [{ x: 3, y: 7 }],
+        enemies: [{ x: 15, y: 7 }],
+      },
+    ],
+  };
+  await routeSrcData(page, scenes);
+  await open(page, 'quick');
+  await page.locator('.q-gallery summary').click();
+  await expect(page.locator('.q-scene-card')).toHaveCount(2);
+
+  // メタバッジ（味方 vs 敵・遊び方・出来事）が表示される
+  const firstCard = page.locator('.q-scene-card').first();
+  await expect(firstCard.locator('.q-scene-meta')).toContainText('味方 1 vs 敵 1');
+  await expect(firstCard.locator('.q-scene-meta')).toContainText('防衛');
+  await expect(firstCard.locator('.q-scene-meta')).toContainText('出来事 1');
+
+  // カテゴリ絞り込み（おすすめ入門 / 汎用マップ）
+  await page.locator('.q-cat-chip[data-cat="starter"]').click();
+  await expect(page.locator('.q-scene-card')).toHaveCount(1);
+  await expect(page.locator('.q-scene-card')).toContainText('灯の港・入門防衛戦');
+
+  await page.locator('.q-cat-chip[data-cat="generic"]').click();
+  await expect(page.locator('.q-scene-card')).toHaveCount(1);
+  await expect(page.locator('.q-scene-card')).toContainText('汎用港マップ');
+
+  // すべてに戻してキーワード検索
+  await page.locator('.q-cat-chip[data-cat="all"]').click();
+  await page.locator('.q-gallery-search').fill('入門');
+  await expect(page.locator('.q-scene-card')).toHaveCount(1);
+
+  // 「マップだけ使う」はユニットを入れずにマップだけ適用する
+  await page.locator('.q-scene-map-only').first().click();
+  await expect(page.locator('tr[data-side="allies"]')).toHaveCount(0);
+  await expect(page.locator('.quick-status')).toContainText('マップと配置を適用');
+});
+
+
 
 
